@@ -98,3 +98,33 @@ stages:
       flight_time: [0.38, 0.46]
     weights: {approach: 40.0, proximity: 0.05, intercept: 1.0, contact: 5.0, swing: 6.0, quality: 8.0, orient: 0.05,
               return: 12.0, landing: 6.0, accuracy: 8.0, miss: 4.0, invalid: 2.0, action: 0.002, limit: 0.02}
+
+  6:
+    name: rally_returns            # fine-tuning for two-robot play: balls the other robot really returned + stricter landing
+    mode: ball
+    max_steps: 100
+    timesteps: 100000
+    promote_metric: valid_return_rate
+    promote_at: 0.6
+    aim_point: [-0.30, 0.0]        # = rally.aim_point
+    return_flight_time: 0.46       # = rally.return_flight_time
+    net_margin: 0.06               # the predicted flight must clear the net by this height (m) to earn the full 'quality' reward
+    playable_radius: 0.55          # a return only counts as valid if it lands within this distance of the aim point
+    launch_samples: data/rally_samples.npz     # recorded by evaluation/collect_rally_samples.py
+    sample_mix: 0.6                # fraction of serves taken from the recorded rally returns (rest: stage-5 launcher)
+    launch:
+      launch_x: [-0.5, -0.35]
+      launch_y: [-0.12, 0.12]
+      launch_z: [0.16, 0.26]
+      bounce_x: [0.22, 0.32]
+      bounce_y: [-0.12, 0.12]
+      flight_time: [0.38, 0.46]
+    weights: {approach: 40.0, proximity: 0.05, intercept: 1.0, contact: 5.0, swing: 6.0, quality: 8.0, orient: 0.05,
+              return: 12.0, landing: 6.0, accuracy: 14.0, miss: 4.0, invalid: 5.0, action: 0.002, limit: 0.02}
+
+# ---------------- two-robot rally (simulator only; the same trained policy plays both sides) ----------------
+rally:
+  aim_point: [-0.30, 0.0]     # where each robot tries to land its return on the other half (in its own frame)
+  return_flight_time: 0.46
+  max_steps: 1500             # 30 s
+  allow_volley: false         # hitting the ball before it bounced on your half is a fault

@@ -26,7 +26,7 @@ class DataRecorder:
 
     def add_episode(self, ep, result, metrics):
         if self.active:
-            self.episodes.append(dict(episode=ep, result=result, **{k: float(v) for k, v in metrics.items()}))
+            self.episodes.append(dict(episode=ep, result=result, **{k: (v if isinstance(v, str) else float(v)) for k, v in metrics.items()}))
 
     def stop(self, directory=None, name=None):
         self.active = False

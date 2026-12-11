@@ -1,0 +1,24 @@
+{
+ "model": "rally_model.zip",
+ "rallies": 400,
+ "mean_returns": 1.5025,
+ "median_returns": 1.0,
+ "longest": 4,
+ "p_at_least_2": 0.4025,
+ "p_at_least_3": 0.09,
+ "p_at_least_5": 0.0,
+ "histogram": {
+  "1": 239,
+  "2": 125,
+  "3": 32,
+  "4": 4
+ },
+ "end_reasons": {
+  "let the ball bounce twice": 86,
+  "played the ball onto its own half": 93,
+  "hit the net": 98,
+  "hit the ball off the table": 63,
+  "missed the ball": 60
+ },
+ "mean_rally_seconds": 1.5003
+}

@@ -1,48 +1,82 @@
-# SO-ARM101 Table-Tennis Robotics Lab
+# SO-ARM101 Table-Tennis Robotics Lab - single robot and two-robot rally
 
-A MuJoCo simulation of a **SO-ARM101** robot arm playing table tennis in a robotics laboratory. The arm is controlled by a small PPO policy
-(Stable-Baselines3, `[64,64]` MLP, trained on CPU) that tracks a launched ball, intercepts it and returns it over the net.
-The project ships an **interactive dashboard** — live 3D simulation on the left, synchronised 2D plots on the right — with force vectors,
-ball tracking, data recording, and video export.
+> The project contains both the **single-robot** simulation and a **two-robot rally** mode (`python main.py simulate-rally`).
+
+A MuJoCo simulation of **SO-ARM101** robot arms playing table tennis in a robotics laboratory. The arms are controlled by a small PPO policy
+(Stable-Baselines3, `[64,64]` MLP, trained on CPU). The project ships an **interactive dashboard** - live 3D simulation on the left,
+synchronised 2D plots on the right - with force vectors, ball tracking, data recording and video export, for one robot or for two.
+
+## Two-robot rally
+
+Robot A stands at the +x end of the table, robot B at the -x end, both on the official SO-101 model (second copy attached with the prefix `b_`).
+**One and the same trained policy plays both sides.** Robot B is robot A rotated by 180 degrees about the table centre, so its observation is
+built in its own frame (x and y negated) and the policy sees exactly what it was trained on (verified: mirrored situations give identical observations).
+
+<p align="center"><img src="media/videos/demo_rally_overview.gif" width="900" alt="Two robots rallying, dashboard with live plots"></p>
+
+*Representative rallies: consecutive seeds 0-5, nothing selected (0.5x slow motion).*
+
+* **Serve:** a launcher (it retracts after the release) serves towards one robot; serves alternate between the two sides.
+* **Control:** a robot is driven by the policy only while the ball is coming towards it (from the opponent's hit until its own hit);
+  otherwise a scripted controller returns it to the ready pose. The dashboard shows which paddle is `PLAYING`.
+* **Rules (simplified ITTF)** - every fault ends the rally and gives the point to the other robot: hitting the ball before it bounced on your half (volley),
+  the ball hitting the net, playing it onto your own half, hitting it off the table, letting it bounce twice, missing it. A serve that hits the net or misses the table is a *let* (no point).
+  *returns* = number of legal paddle hits in the rally; the returned serve counts as the first.
+* **Fine-tuning ("stage 6").** The original single-robot policy was never trained on balls coming from another robot (they are faster and
+  wider than the launcher's serves). It was fine-tuned in 4 rounds: play rallies, record every legal return ball (`evaluation/collect_rally_samples.py`),
+  train on a mix of 60 % recorded return balls and 40 % launcher serves with a stricter reward (return must land within 0.55 m of the aim point and clear the net by 6 cm), repeat.
+  Rounds 1-2 used a net margin of 0 and an invalid-return penalty of 3; rounds 3-4 (and the shipped model, round 3) use the stricter values above. About 2.6 M environment steps in total, ~5 min per round on 6 CPU cores.
+
+### Measured result (honest numbers)
+
+400 fresh rallies (seeds 900000-900399), deterministic policy on both robots, `results/rally_evaluation.json`:
+
+| | single-robot policy used on both sides | **rally model** (`checkpoints/rally_model.zip`) |
+|---|---|---|
+| mean returns per rally | 1.20 | **1.50** |
+| rallies with >= 2 returns | 19 % | **40 %** |
+| rallies with >= 3 returns | 0.7 % | **9 %** |
+| rallies with >= 5 returns | 0 % | 0 % |
+| longest rally | 4 | 4 |
+
+**The robots do play together, but not reliably over long rallies.** A typical rally is 1-2 returns; about one rally in eleven reaches 3 returns and the longest seen is 4.
+How rallies end (rally model): net 25 %, own half 23 %, bounced twice 22 %, off the table 16 %, missed 15 %. The limit is the accuracy of the small policy's returns:
+every return is a legal, playable ball only about half of the time, and more fine-tuning rounds plateaued (iterations 2-4 are within noise of each other, `results/rally/iterations.json`).
+The checkpoint was chosen among the four rounds on the same fresh 400 rallies it is reported on, so its number is slightly optimistic.
+
+<p align="center"><img src="media/videos/demo_rally_selected_side.gif" width="760" alt="Selected long rallies, side view"></p>
+
+*Selected, not representative:* [`demo_rally_selected_side.mp4`](media/videos/demo_rally_selected_side.mp4) and
+[`demo_rally_selected_closeup.mp4`](media/videos/demo_rally_selected_closeup.mp4) show seeds 143, 118, 61, 264 - the longest rallies (3-4 returns) found by scanning seeds 0-299.
+[`demo_rally_overview.mp4`](media/videos/demo_rally_overview.mp4) is the unselected view.
+
+### Run
+
+```bash
+python main.py simulate-rally        # interactive two-robot dashboard (needs a display)
+python main.py demo-rally            # regenerate the three rally videos / GIFs
+python main.py rally-eval            # 400-rally evaluation -> results/rally_evaluation.json
+python main.py example-rally-data    # CSV + JSON recording of three rallies -> data/examples/
+python main.py test --gui            # all tests, incl. the two-robot rules and the dashboard in rally mode
+python evaluation/collect_rally_samples.py --model checkpoints/stage5_final.zip --rallies 400     # round 0: record return balls
+python algorithms/train_ppo.py --init checkpoints/stage5_final.zip --stages 6 --budget 100000 --min-chunks 6 --max-chunks 6 --n-envs 6 --tag _rally
+```
+
+The dashboard is the same as for one robot (controls below) plus: camera presets `Behind robot A/B` and `Close-up A/B`, both paddle trails, robot A/B markers in the 2D plots,
+a HUD line with serve side / returns / score, and per-robot columns (`a_*`, `b_*`) in the recorded CSV/JSON (112 columns). The ball forces, energy and momentum plots are identical in meaning to the single-robot version (force residual 2e-16 N, also with two paddles).
+
+Rally-specific files: `environments/rally_env.py` (two-robot environment and referee), `simulator/rally_session.py`, `evaluation/rally_eval.py`, `evaluation/collect_rally_samples.py`, `data/rally_samples.npz` (recorded return balls),
+`config/ppo_config.yaml` (`stages.6`, `rally`), `checkpoints/rally_model.zip`.
+
+**Limits of the rally model.** Same assumptions as below (privileged state observations, 4 actuated joints, tuned bounce parameters) plus: the opponent is a copy of the same policy, the serve comes from a launcher, there is no spin-based play, and the rules are simplified (no let replays, no serve-order rules).
+
+---
 
 <p align="center"><img src="media/videos/demo_dashboard.gif" width="900" alt="Dashboard demo: 3D lab on the left, live plots on the right"></p>
 
 *(10 s excerpt, 0.5x slow motion. Full videos: [`demo_dashboard.mp4`](media/videos/demo_dashboard.mp4).)*
 
-## Two-robot rally (demo)
-
-A second SO-ARM101 was added at the other end of the table so that two robots play against each other. **One and the same trained policy plays both sides**
-(robot B is robot A rotated by 180 degrees, so it sees the same observations the policy was trained on). The policy was fine-tuned in 4 rounds on return balls recorded from real rallies.
-A rally ends at the first fault (volley, net, own half, off the table, double bounce, miss); *returns* = legal paddle hits, the returned serve counts as the first.
-
-> **Note:** the two-robot code is a local development version and is **not part of this repository** - only these demo videos and results are published here.
-
-<p align="center"><img src="media/videos/demo_rally_overview.gif" width="900" alt="Two robots rallying, dashboard with live plots"></p>
-
-*Representative rallies (consecutive seeds 0-5, nothing selected, 0.5x slow motion).*
-
-Measured on 400 fresh rallies, deterministic policy on both robots:
-
-| | single-robot policy used on both sides | rally-fine-tuned policy |
-|---|---|---|
-| mean returns per rally | 1.20 | **1.50** |
-| rallies with >= 2 returns | 19 % | **40 %** |
-| rallies with >= 3 returns | 0.7 % | **9 %** |
-| longest rally | 4 | 4 |
-
-**Honest summary:** the robots do play together, but not reliably over long rallies - a typical rally is 1-2 returns, about one in eleven reaches 3 and the longest seen is 4.
-Rallies end by net (25 %), ball on own half (23 %), double bounce (22 %), off the table (16 %) or miss (15 %): the limit is the accuracy of the small policy's returns.
-The checkpoint was chosen among four fine-tuning rounds on the same 400 rallies it is reported on, so the number is slightly optimistic.
-
-| Video | What it shows |
-|---|---|
-| [`demo_rally_overview.mp4`](media/videos/demo_rally_overview.mp4) | six consecutive rallies, overview camera, live plots - **unselected** |
-| [`demo_rally_selected_side.mp4`](media/videos/demo_rally_selected_side.mp4) | side view of the longest rallies (3-4 returns) found by scanning seeds 0-299 - **selected** |
-| [`demo_rally_selected_closeup.mp4`](media/videos/demo_rally_selected_closeup.mp4) | close-up of robot A with force vectors and contact effects - **selected** |
-
-<p align="center"><img src="media/videos/demo_rally_selected_side.gif" width="760" alt="Selected long rallies, side view"></p>
-
-## Demonstration videos
+## Single-robot demonstration videos
 
 | Video | What it shows |
 |---|---|
@@ -180,12 +214,13 @@ python main.py train --init checkpoints/stage5_final.zip --stages 5 --budget 100
 ## Project structure
 
 ```
-so101_table_tennis/
+so101-robotic-table-tennis/
 ├── main.py                       entry point (simulate, demo-videos, test, train, eval, plots, ...)
 ├── config/ppo_config.yaml        PPO + environment + curriculum settings
 ├── assets/robot/                 official SO-101 MJCF + meshes (Apache-2.0, see LICENSE)
 ├── environments/
-│   ├── scene_builder.py          builds the MuJoCo model with MjSpec (robot + paddle + table + net + ball)
+│   ├── scene_builder.py          builds the MuJoCo model with MjSpec (one robot, or two with two_robots=True)
+│   ├── rally_env.py              two-robot environment + referee (rules, per-robot observations, force probe)
 │   ├── lab_scene.py              visual-only laboratory (room, props, materials, launcher)
 │   ├── table_tennis_env.py       Gymnasium env: obs/actions, serves, events, force probe
 │   ├── ball_physics.py           constants, drag, trajectory predictor, launcher
@@ -193,12 +228,14 @@ so101_table_tennis/
 ├── algorithms/train_ppo.py       curriculum PPO training
 ├── simulator/                    interactive dashboard
 │   ├── app.py                    Tk application (left 3D / right plots / controls)
-│   ├── session.py                runs policy, telemetry, 3D overlays, camera
+│   ├── session.py                runs policy, telemetry, 3D overlays, camera (single robot)
+│   ├── rally_session.py          same for two robots (subclass)
 │   ├── plots.py                  live matplotlib plots (blitting)
 │   ├── recorder.py               CSV/JSON data recorder, MP4/GIF writer
 │   └── export_video.py           headless synchronised video export
-├── evaluation/                   evaluate.py, oracle.py (scripted baseline), sanity_tests.py, visualize_results.py
-├── checkpoints/                  stage checkpoints + final_model.zip
+├── evaluation/                   evaluate.py, oracle.py (scripted baseline), sanity_tests.py, visualize_results.py,
+│                                 rally_eval.py, collect_rally_samples.py
+├── checkpoints/                  stage1-5 checkpoints + final_model.zip (single robot); stage6_final.zip = rally_model.zip (two robots)
 ├── logs/training/                training logs behind the final model (CSV)
 ├── results/                      final_evaluation.json, sanity_tests.json, training graphs, per-stage evaluations
 ├── data/examples/                example recording (CSV + JSON)

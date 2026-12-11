@@ -1,0 +1,40 @@
+{
+ "note": "400 fresh rallies per model (seeds 900000-900399, serves alternate between sides), deterministic policy on both robots. Iteration k = k-th round of collect-rally-returns + stage-6 fine-tuning.",
+ "results": {
+  "final_model (single-robot policy, no rally training)": {
+   "mean_returns": 1.2,
+   "p_ge2": 0.19,
+   "p_ge3": 0.007,
+   "p_ge5": 0.0,
+   "longest": 4
+  },
+  "iteration 1": {
+   "mean_returns": 1.4,
+   "p_ge2": 0.36,
+   "p_ge3": 0.045,
+   "p_ge5": 0.0,
+   "longest": 4
+  },
+  "iteration 2": {
+   "mean_returns": 1.51,
+   "p_ge2": 0.41,
+   "p_ge3": 0.083,
+   "p_ge5": 0.0,
+   "longest": 4
+  },
+  "iteration 3 (shipped as rally_model.zip)": {
+   "mean_returns": 1.5,
+   "p_ge2": 0.4,
+   "p_ge3": 0.09,
+   "p_ge5": 0.0,
+   "longest": 4
+  },
+  "iteration 4": {
+   "mean_returns": 1.42,
+   "p_ge2": 0.36,
+   "p_ge3": 0.07,
+   "p_ge5": 0.0,
+   "longest": 4
+  }
+ }
+}

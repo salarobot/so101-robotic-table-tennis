@@ -21,7 +21,8 @@ Components (each multiplied by a per-stage weight from config/ppo_config.yaml, s
                while the ball is within 0.25 m of the paddle & incoming.     [part of D]
   return       one-off bonus when, after paddle contact, the ball crosses the net plane above the
                net height travelling towards the opponent.                   [D. return]
-  landing      one-off bonus when the returned ball bounces on the opponent half of the table.
+  landing      one-off bonus when the returned ball bounces on the opponent half of the table (stage 6: only if the
+               landing is within `playable_radius` of the aim point, i.e. the opponent robot can still reach it).
   accuracy     one-off bonus w*exp(-|landing - aim|^2/(2*0.3^2)) at landing.  [E. accuracy]
   miss         penalty if the ball is resolved without any paddle contact.    [F. failure]
   invalid      penalty if after contact the ball hits the net / own half / floor without a valid
@@ -56,7 +57,7 @@ class RewardFunction:
         if ev.get("crossed_new", False):
             c["return"] = w.get("return", 0)
         if ev.get("landed_new", False):
-            c["landing"] = w.get("landing", 0)
+            c["landing"] = w.get("landing", 0) * (0.0 if ev.get("unplayable", False) else 1.0)
             c["accuracy"] = w.get("accuracy", 0) * float(np.exp(-ev["land_err"] ** 2 / (2 * 0.3 ** 2)))
         if ev.get("missed", False):
             c["miss"] = -w.get("miss", 0)

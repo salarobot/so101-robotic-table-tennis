@@ -30,10 +30,11 @@ def arrow_len(f, mg=bp.BALL_MASS * bp.GRAVITY):
 
 class SimSession:
     def __init__(self, model_path=None, stage=5, seed=0, policy="trained"):
-        self.env = TableTennisEnv(stage=stage, seed=seed)
+        self.env = self._make_env(stage, seed)
         self.env.probe_on = True
+        self.presets = CAM_PRESETS; self.title_word = "Episode"
         self.policy_name = policy
-        path = model_path or os.path.join(ROOT, "checkpoints", "final_model.zip")
+        path = model_path or os.path.join(ROOT, "checkpoints", self.default_checkpoint)
         self.model = PPO.load(path, device="cpu") if policy == "trained" else None
         self.m, self.d = self.env.model, self.env.data
         self.base_seed = seed; self.episode = -1
@@ -44,6 +45,40 @@ class SimSession:
         self.cols = {}; self.rows = []
         self.next_episode()
 
+    _n_robots = 1; banner_y = 52
+    default_checkpoint = "final_model.zip"
+
+    def _make_env(self, stage, seed):
+        return TableTennisEnv(stage=stage, seed=seed)
+
+    def _reset_env(self):
+        self.obs, _ = self.env.reset(seed=self.base_seed + self.episode)
+
+    def _advance(self):
+        """Run the policy for one control step. Returns (reward, finished, info)."""
+        a = self.model.predict(self.obs, deterministic=True)[0] if self.model else np.zeros(4)
+        self.obs, r, te, tr, info = self.env.step(a)
+        return r, te or tr, info
+
+    def _decorate(self, P):
+        vel6 = np.zeros(6); mujoco.mj_objectVelocity(self.m, self.d, mujoco.mjtObj.mjOBJ_GEOM, self.env.g_paddle, vel6, 0)
+        P["paddle_vel"] = vel6[3:].copy()
+
+    def _paddle_points(self, P):
+        return [P["paddle"]]
+
+    def _finish(self, info):
+        m = info["episode_metrics"]
+        self.result = "RETURNED & LANDED" if m["valid"] else "RETURNED OVER NET" if m["ret"] else "CONTACT, NO RETURN" if m["contact"] else "MISSED"
+        self.stats["episodes"] += 1; self.stats["contact"] += m["contact"]; self.stats["returned"] += m["ret"]; self.stats["landed"] += m["valid"]
+        self.episode_metrics = m
+
+    def result_good(self):
+        return self.result.startswith("RETURNED")
+
+    def hud_extra(self):
+        return ""
+
     # ------------------------------------------------------------------ episodes
     def restart(self):
         self.episode = -1; self.stats = dict(episodes=0, contact=0, returned=0, landed=0); self.next_episode()
@@ -51,11 +86,11 @@ class SimSession:
     def next_episode(self, repeat=False):
         if not repeat:
             self.episode += 1
-        self.obs, _ = self.env.reset(seed=self.base_seed + self.episode)
+        self._reset_env()
         self.env.contact_events.clear(); self.env._prev_ct = set()
         self.done = False; self.result = None; self.t0 = float(self.d.time); self.k = 0
         self.rows = []; self.cols = {}
-        self.trail = deque(maxlen=70); self.ptrail = deque(maxlen=40); self.fx = []; self.hold = {}
+        self.trail = deque(maxlen=70); self.ptrails = [deque(maxlen=40) for _ in range(self._n_robots)]; self.fx = []; self.hold = {}
         self.last = None; self.ball_moves = False
         bpos, bvel = self.env._ball(); self.trail.append(bpos.copy())
         self._align_launcher(bpos, bvel)
@@ -77,16 +112,16 @@ class SimSession:
     def step(self):
         if self.done:
             return None
-        a = self.model.predict(self.obs, deterministic=True)[0] if self.model else np.zeros(4)
-        self.obs, r, te, tr, info = self.env.step(a)
+        r, finished, info = self._advance()
         P = self.env.probe_state(); self.k += 1
-        vel6 = np.zeros(6); mujoco.mj_objectVelocity(self.m, self.d, mujoco.mjtObj.mjOBJ_GEOM, self.env.g_paddle, vel6, 0)
-        P["paddle_vel"] = vel6[3:].copy(); P["reward"] = float(r); P["t_ep"] = P["t"] - self.t0
+        self._decorate(P); P["reward"] = float(r); P["t_ep"] = P["t"] - self.t0
         self.last = P
         row = self._flatten(P); self.rows.append(row)
         for k, v in row.items():
             self.cols.setdefault(k, []).append(v)
-        self.trail.append(P["pos"].copy()); self.ptrail.append(P["paddle"].copy())
+        self.trail.append(P["pos"].copy())
+        for tr, pp in zip(self.ptrails, self._paddle_points(P)):
+            tr.append(pp.copy())
         self.pred = bp.predict_path(P["pos"], P["vel"])
         for e in self.env.contact_events:
             self.fx.append(dict(e, born=P["t"]))
@@ -96,11 +131,8 @@ class SimSession:
         for key in ("normal", "friction", "paddle"):   # keep contact vectors visible for 0.12 s
             if np.linalg.norm(P["F"][key]) > 1e-4:
                 self.hold["F_" + key] = (P["F"][key].copy(), P["t"])
-        if te or tr:
-            self.done = True; m = info["episode_metrics"]
-            self.result = "RETURNED & LANDED" if m["valid"] else "RETURNED OVER NET" if m["ret"] else "CONTACT, NO RETURN" if m["contact"] else "MISSED"
-            self.stats["episodes"] += 1; self.stats["contact"] += m["contact"]; self.stats["returned"] += m["ret"]; self.stats["landed"] += m["valid"]
-            self.episode_metrics = m
+        if finished:
+            self.done = True; self._finish(info)
         return P
 
     def _flatten(self, P):
@@ -126,7 +158,7 @@ class SimSession:
 
     # ------------------------------------------------------------------ camera
     def set_camera(self, name):
-        az, el, dist, look = CAM_PRESETS[name]
+        az, el, dist, look = self.presets[name]
         self.cam.azimuth, self.cam.elevation, self.cam.distance = az, el, dist; self.cam.lookat[:] = look
         self.cam_name = name
 
@@ -134,7 +166,7 @@ class SimSession:
         act = {"rotate": mujoco.mjtMouse.mjMOUSE_ROTATE_V, "move": mujoco.mjtMouse.mjMOUSE_MOVE_V,
                "zoom": mujoco.mjtMouse.mjMOUSE_ZOOM}[action]
         mujoco.mjv_moveCamera(self.m, act, dx / h, dy / h, self.cam)
-        self.cam.distance = float(np.clip(self.cam.distance, 0.25, 3.3))
+        self.cam.distance = float(np.clip(self.cam.distance, 0.25, 4.6))
 
     def _get_renderer(self, w, h):
         key = (w, h)
@@ -176,10 +208,11 @@ class SimSession:
             for i in range(n - 1):
                 f = (i + 1) / n
                 self._add(scene, S.mjGEOM_CAPSULE, pts[i], pts[i + 1], 0.0035 * (0.4 + f), rgba=(1.0, 0.75 - 0.4 * (1 - f), 0.1, 0.25 + 0.7 * f))
-            pp = list(self.ptrail)
-            for i in range(len(pp) - 1):
-                f = (i + 1) / len(pp)
-                self._add(scene, S.mjGEOM_CAPSULE, pp[i], pp[i + 1], 0.003, rgba=(0.3, 1.0, 0.4, 0.1 + 0.4 * f))
+            for tr, col in zip(self.ptrails, ((0.3, 1.0, 0.4), (0.4, 0.8, 1.0))):
+                pp = list(tr)
+                for i in range(len(pp) - 1):
+                    f = (i + 1) / len(pp)
+                    self._add(scene, S.mjGEOM_CAPSULE, pp[i], pp[i + 1], 0.003, rgba=(*col, 0.1 + 0.4 * f))
         if sh["predict"] and not self.done:
             for i in range(2, len(self.pred), 2):
                 self._add(scene, S.mjGEOM_SPHERE, pos=self.pred[i], size=0.0045, rgba=(1.0, 1.0, 0.45, 0.8))
@@ -226,16 +259,19 @@ class SimSession:
         f1, f2, f3 = SimSession._font
         W, H = im.size; P = self.last
         t = 0.0 if P is None else P["t_ep"]
-        txt = f"Episode {self.episode + 1}   t = {t:5.2f} s   view: {self.cam_name}{' (follow ball)' if self.follow else ''}"
+        txt = f"{self.title_word} {self.episode + 1}   t = {t:5.2f} s   view: {self.cam_name}{' (follow ball)' if self.follow else ''}"
         dr.rectangle([8, 8, 8 + dr.textlength(txt, font=f1) + 14, 34], fill=(0, 0, 0, 160)); dr.text((15, 12), txt, fill=(255, 255, 255), font=f1)
         if P is not None:
             sp = f"ball speed {P['speed']:.2f} m/s   spin {np.linalg.norm(P['spin']) / (2 * np.pi) * 60:.0f} rpm"
             dr.text((15, 38), sp, fill=(255, 235, 150), font=f2)
+            ex = self.hud_extra()
+            if ex:
+                dr.text((15, 56), ex, fill=(180, 230, 255), font=f2)
         if self.done:
-            ok = self.result.startswith("RETURNED")
+            ok = self.result_good()
             col = (40, 190, 80) if ok else (220, 70, 60)
             tw = dr.textlength(self.result, font=f3)
-            dr.rectangle([W / 2 - tw / 2 - 14, 52, W / 2 + tw / 2 + 14, 90], fill=col); dr.text((W / 2 - tw / 2, 58), self.result, fill=(255, 255, 255), font=f3)
+            by = self.banner_y; dr.rectangle([W / 2 - tw / 2 - 14, by, W / 2 + tw / 2 + 14, by + 38], fill=col); dr.text((W / 2 - tw / 2, by + 6), self.result, fill=(255, 255, 255), font=f3)
         # legend
         items = [("gravity", "gravity"), ("drag", "air drag"), ("normal", "normal"), ("friction", "friction"),
                  ("paddle", "paddle contact"), ("net", "net = m*a"), ("velocity", "velocity")]

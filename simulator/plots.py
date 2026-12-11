@@ -30,11 +30,15 @@ class LivePlots:
         a.add_patch(Rectangle((-L2, -W2), 2 * L2, 2 * W2, fc="#1e4d9b", ec="white", lw=1.2, alpha=0.9, zorder=0))
         a.plot([0, 0], [-bp.NET_HALF_WID, bp.NET_HALF_WID], color="white", lw=2, zorder=1); a.text(0.02, W2 + 0.04, "net", fontsize=7)
         a.plot([-L2, L2], [0, 0], color="white", lw=0.5, alpha=0.5, zorder=1)
-        a.plot([self.s.env.base_pos[0]], [0], "s", color="#e6c800", ms=7, zorder=2); a.text(0.8, -0.2, "robot", fontsize=7, color="white")
-        a.set_xlim(-L2 - 0.1, L2 + 0.1); a.set_ylim(-W2 - 0.15, W2 + 0.2); a.set_aspect("equal"); a.set_xlabel("x [m]  (robot side = +x)", fontsize=7); a.set_ylabel("y [m]", fontsize=7)
+        self.two = hasattr(self.s.env, "base_pos_b")
+        a.plot([self.s.env.base_pos[0]], [0], "s", color="#e6c800", ms=7, zorder=2); a.text(self.s.env.base_pos[0] - 0.15, -0.2, "robot A" if self.two else "robot", fontsize=7, color="white")
+        if self.two:
+            a.plot([self.s.env.base_pos_b[0]], [0], "s", color="#4fc3f7", ms=7, zorder=2); a.text(self.s.env.base_pos_b[0] - 0.05, -0.2, "robot B", fontsize=7, color="white")
+        a.set_xlim(-L2 - 0.1, L2 + 0.1); a.set_ylim(-W2 - 0.15, W2 + 0.2); a.set_aspect("equal"); a.set_xlabel("x [m]  (robot A at +x, robot B at -x)" if self.two else "x [m]  (robot side = +x)", fontsize=7); a.set_ylabel("y [m]", fontsize=7)
         self.l_top, = a.plot([], [], "-", color="#ffb347", lw=1.8, zorder=3, label="ball path")
         self.l_top_pred, = a.plot([], [], ":", color="#fff176", lw=1.2, zorder=3, label="predicted")
         self.l_top_pad, = a.plot([], [], "-", color="#7CFC00", lw=1, alpha=0.8, zorder=3, label="paddle")
+        self.l_top_pad2, = a.plot([], [], "-", color="#4fc3f7", lw=1, alpha=0.8, zorder=3)
         self.m_top, = a.plot([], [], "o", color="#ff6f00", mec="white", ms=6, zorder=5)
         self.m_top_icp, = a.plot([], [], "x", color="#00e676", ms=7, mew=2, zorder=4, label="intercept pt")
         a.legend(fontsize=5.5, loc="upper left", ncol=4, framealpha=0.6, handlelength=1.2, columnspacing=0.8)
@@ -43,9 +47,11 @@ class LivePlots:
         a.add_patch(Rectangle((-L2, bp.TABLE_TOP - bp.TABLE_THICK), 2 * L2, bp.TABLE_THICK, fc="#1e4d9b", ec="white", zorder=0))
         a.add_patch(Rectangle((-0.004, bp.TABLE_TOP), 0.008, bp.NET_HEIGHT, fc="#dddddd", ec="white", zorder=1))
         a.axvline(self.s.env.base_pos[0], color="#e6c800", lw=3, alpha=0.5, ymax=0.5)
+        if self.two: a.axvline(self.s.env.base_pos_b[0], color="#4fc3f7", lw=3, alpha=0.5, ymax=0.5)
         a.set_xlim(-L2 - 0.1, L2 + 0.1); a.set_ylim(bp.TABLE_TOP - 0.06, bp.TABLE_TOP + 0.75); a.set_xlabel("x [m]", fontsize=7); a.set_ylabel("z [m]", fontsize=7)
         self.l_side, = a.plot([], [], "-", color="#ff8c00", lw=1.8, zorder=3); self.l_side_pred, = a.plot([], [], ":", color="#b8a800", lw=1.2, zorder=3)
         self.l_side_pad, = a.plot([], [], "-", color="#2e9e00", lw=1, alpha=0.8, zorder=3)
+        self.l_side_pad2, = a.plot([], [], "-", color="#0288d1", lw=1, alpha=0.8, zorder=3)
         self.m_side, = a.plot([], [], "o", color="#ff6f00", mec="black", ms=6, zorder=5)
         self.m_side_icp, = a.plot([], [], "x", color="#00a152", ms=7, mew=2, zorder=4)
         # --- time series -----------------------------------------------------------------
@@ -76,7 +82,7 @@ class LivePlots:
         self.vspans = []
         self.text = self.ax_txt.text(0.0, 1.0, "", va="top", ha="left", family="monospace", fontsize=7.6, transform=self.ax_txt.transAxes)
         self._series_axes = (self.ax_pos, self.ax_vel, self.ax_acc, self.ax_force, self.ax_en, self.ax_mom)
-        self._dyn = list(self.lines.values()) + [self.l_top, self.l_side, self.l_top_pad, self.l_side_pad, self.l_top_pred,
+        self._dyn = list(self.lines.values()) + [self.l_top, self.l_side, self.l_top_pad, self.l_side_pad, self.l_top_pad2, self.l_side_pad2, self.l_top_pred,
                                                  self.l_side_pred, self.m_top, self.m_side, self.m_top_icp, self.m_side_icp, self.text]
         for art in self._dyn:
             art.set_animated(True)               # excluded from the cached background, redrawn by blitting
@@ -119,6 +125,9 @@ class LivePlots:
         bx, by, bz = np.asarray(c["ball_pos_x"]), np.asarray(c["ball_pos_y"]), np.asarray(c["ball_pos_z"])
         px, py, pz = np.asarray(c["paddle_pos_x"]), np.asarray(c["paddle_pos_y"]), np.asarray(c["paddle_pos_z"])
         self.l_top.set_data(bx, by); self.l_side.set_data(bx, bz); self.l_top_pad.set_data(px, py); self.l_side_pad.set_data(px, pz)
+        if self.two:
+            qx, qy, qz = (np.asarray(c["b_paddle_pos_" + k]) for k in "xyz")
+            self.l_top_pad2.set_data(qx, qy); self.l_side_pad2.set_data(qx, qz)
         self.m_top.set_data([bx[-1]], [by[-1]]); self.m_side.set_data([bx[-1]], [bz[-1]])
         if not s.done:
             self.l_top_pred.set_data(s.pred[:, 0], s.pred[:, 1]); self.l_side_pred.set_data(s.pred[:, 0], s.pred[:, 2])
@@ -165,13 +174,16 @@ class LivePlots:
         spin = np.linalg.norm(P["spin"]) / (2 * np.pi) * 60
         fl = " ".join(k.upper() for k, v in P["contact"].items() if v) or "-"
         lines = [
-            f"Episode {s.episode + 1:<3d} t={P['t_ep']:5.2f}s  contact now: {fl:<8s}  result: {s.result or 'running'}",
+            f"{s.title_word} {s.episode + 1:<3d} t={P['t_ep']:5.2f}s  contact now: {fl:<8s}  result: {s.result or 'running'}" + (f" ({s.reason})" if s.done and hasattr(s, "reason") else ""),
             f"ball pos  [{P['pos'][0]:+.3f} {P['pos'][1]:+.3f} {P['pos'][2]:+.3f}] m    vel [{P['vel'][0]:+.2f} {P['vel'][1]:+.2f} {P['vel'][2]:+.2f}] m/s   |v|={P['speed']:.2f}  spin={spin:.0f} rpm",
             f"accel     [{P['acc'][0]:+7.1f} {P['acc'][1]:+7.1f} {P['acc'][2]:+7.1f}] m/s²   momentum |p|={np.linalg.norm(P['momentum']) * 1e3:.2f} g·m/s",
             f"forces[N] gravity {np.linalg.norm(F['gravity']):.4f} | drag {np.linalg.norm(F['drag']):.4f} | normal {np.linalg.norm(F['normal']):.3f} | friction {np.linalg.norm(F['friction']):.3f} | paddle {np.linalg.norm(F['paddle']):.3f}",
             f"net force m·a = {np.linalg.norm(F['net']):.4f} N   Σ(gravity+drag+normal+friction) = {np.linalg.norm(F['sum']):.4f} N   residual {np.linalg.norm(F['sum'] - F['net']):.1e} N",
             f"energy[mJ] KEtrans {P['ke_t'] * 1e3:.2f}  KErot {P['ke_r'] * 1e3:.4f}  PE {P['pe'] * 1e3:.2f}  total {P['energy'] * 1e3:.2f}",
+            (f"paddle A [{P['paddles'][0][0]:+.2f} {P['paddles'][0][1]:+.2f} {P['paddles'][0][2]:+.2f}] {'PLAYING' if P['controlled'][0] else 'ready'}  "
+             f"paddle B [{P['paddles'][1][0]:+.2f} {P['paddles'][1][1]:+.2f} {P['paddles'][1][2]:+.2f}] {'PLAYING' if P['controlled'][1] else 'ready'}")
+            if self.two else
             f"paddle    [{P['paddle'][0]:+.3f} {P['paddle'][1]:+.3f} {P['paddle'][2]:+.3f}] m  speed {np.linalg.norm(P['paddle_vel']):.2f} m/s   joints q={np.round(P['q'], 2).tolist()}",
-            f"session   episodes {st['episodes']}  contact {st['contact']}/{n} ({100 * st['contact'] / n:.0f}%)  returned {st['returned']}/{n} ({100 * st['returned'] / n:.0f}%)  landed {st['landed']}/{n} ({100 * st['landed'] / n:.0f}%)",
+            s.summary_line() if hasattr(s, "summary_line") else f"session   episodes {st['episodes']}  contact {st['contact']}/{n} ({100 * st['contact'] / n:.0f}%)  returned {st['returned']}/{n} ({100 * st['returned'] / n:.0f}%)  landed {st['landed']}/{n} ({100 * st['landed'] / n:.0f}%)",
         ]
         self.text.set_text("\n".join(lines))

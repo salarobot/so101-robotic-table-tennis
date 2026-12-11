@@ -8,7 +8,8 @@
  6 tracking       2D plot data == 3D simulation state; ball projected into the rendered 3D image matches the 2D data
  7 plots          every live plot updates while the simulation runs
  8 recording      CSV/JSON export + MP4 export (synchronised 3D + 2D)
- 9 gui (--gui)    drives the real Tk application: play/pause/step/reset/restart/record/screenshot
+ 9 rally          two-robot rally: symmetry, observation mirroring, rules, forces, session/plots/recording/video
+10 gui (--gui)    drives the real Tk application (single and two-robot): play/pause/step/reset/restart/record/screenshot
 """
 import os, sys, json, glob, shutil, tempfile
 os.environ.setdefault("MUJOCO_GL", "egl")
@@ -212,9 +213,92 @@ def test_gui():
     assert all(bool(v) for v in res.values())
 
 
+def test_rally_two_robots():
+    """Two-robot rally: symmetry, observation mirroring, rules, force bookkeeping with two paddles, session + recording."""
+    from environments.rally_env import RallyEnv
+    res = {}; env = RallyEnv(seed=0); env.reset(seed=1, server="A"); d = env.data
+    # 1. geometry: robot B is robot A rotated by 180 degrees about the table centre
+    pa, na = env._paddle(0); pb, nb = env._paddle(1)
+    res["paddle_mirror_err_m"] = float(np.abs(pb - pa * [-1, -1, 1]).max()); res["normal_mirror_err"] = float(np.abs(nb - na * [-1, -1, 1]).max())
+    assert res["paddle_mirror_err_m"] < 0.01 and res["normal_mirror_err"] < 0.05, res
+    # 2. observation mirroring: robot B seeing the mirrored situation gets exactly the observation robot A gets
+    q = env.home_q.copy()
+    for r in (0, 1):
+        d.qpos[env.jq[r]] = q; env.target_q[r] = q.copy(); d.ctrl[env.act[r]] = q
+    mujoco.mj_forward(env.model, d); pos = np.array([0.3, 0.1, 0.95]); vel = np.array([1.2, -0.3, 0.4])
+    env.hit_done = [False, False]; env.recv_bounced = False
+    env.receiver = 0; env._set_ball(pos, vel); env._predict(); oA = env.obs(0)
+    env.receiver = 1; env._set_ball(pos * [-1, -1, 1], vel * [-1, -1, 1]); env._predict(); oB = env.obs(1)
+    res["obs_mirror_max_diff"] = float(np.abs(oA - oB).max()); assert res["obs_mirror_max_diff"] < 2e-3, res
+    # 3. rules (synthetic contact events fed to the referee)
+    def fresh(server="B"):   # server B -> the launcher serves towards robot A
+        e = RallyEnv(seed=0); e.reset(seed=3, server=server); return e
+    ev = lambda **k: {**dict(table=[], hit=[], net=False, floor=False), **k}
+    e = fresh(); e._judge(ev(table=[0])); e._judge(ev(hit=[0]))
+    res["rule_serve_return"] = (e.rally == 1 and e.receiver == 1 and not e.over); assert res["rule_serve_return"]
+    e._judge(ev(table=[1])); e._judge(ev(hit=[1]))
+    res["rule_rally_continues"] = (e.rally == 2 and e.receiver == 0 and not e.over); assert res["rule_rally_continues"]
+    e = fresh(); e._judge(ev(hit=[0])); res["rule_volley_is_fault"] = (e.over and e.outcome["winner"] == "B"); assert res["rule_volley_is_fault"]
+    e = fresh(); e._judge(ev(table=[0])); e._judge(ev(hit=[0])); e._judge(ev(net=True))
+    res["rule_net_fault"] = (e.over and e.outcome["winner"] == "B"); assert res["rule_net_fault"]
+    e = fresh(); e._judge(ev(table=[0])); e._judge(ev(hit=[0])); e._judge(ev(table=[0]))
+    res["rule_own_half_fault"] = (e.over and e.outcome["winner"] == "B"); assert res["rule_own_half_fault"]
+    e = fresh(); e._judge(ev(table=[0])); e._judge(ev(hit=[0])); e._judge(ev(table=[1])); e._judge(ev(floor=True))
+    res["rule_miss_loses_point"] = (e.over and e.outcome["winner"] == "A" and e.points == [1, 0]); assert res["rule_miss_loses_point"]
+    e = fresh(); e._judge(ev(table=[0])); e._judge(ev(table=[0]))
+    res["rule_double_bounce"] = (e.over and e.outcome["winner"] == "B"); assert res["rule_double_bounce"]
+    # 4. forces: Gravity+drag+normal+friction == m*a on every step of rallies, with both paddles
+    from stable_baselines3 import PPO
+    pol = PPO.load(os.path.join(ROOT, "checkpoints", "final_model.zip"), device="cpu")
+    env = RallyEnv(seed=0); env.probe_on = True; resid = []; paddle_hits = set(); steps = 0
+    for sd in range(6):
+        env.reset(seed=100 + sd, server=("A", "B")[sd % 2]); env.contact_events.clear(); env._prev_ct = set()
+        while not env.over:
+            env.step([pol.predict(env.obs(r), deterministic=True)[0] if env.active[r] else None for r in (0, 1)])
+            P = env.probe_state(); resid.append(float(np.linalg.norm(P["F"]["sum"] - P["F"]["net"]))); steps += 1
+            if P["contact"]["paddle"]: paddle_hits.add(env.last_hitter)
+            env.contact_events.clear()
+    res["force_residual_max_N"] = max(resid); res["rally_steps"] = steps; res["both_paddles_hit_ball"] = sorted(int(x) for x in paddle_hits if x is not None)
+    assert res["force_residual_max_N"] < 1e-9 and res["both_paddles_hit_ball"] == [0, 1], res
+    # 5. dashboard session in rally mode: telemetry columns, plots, recording, video
+    from simulator.rally_session import RallySession
+    from simulator.plots import LivePlots, make_figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from simulator.recorder import DataRecorder, VideoWriter
+    s = RallySession(seed=4); fig = make_figure(760, 900); cv = FigureCanvasAgg(fig); lp = LivePlots(fig, s); rec = DataRecorder()
+    tmp = tempfile.mkdtemp(); rec.start(dict(test="rally")); vw = VideoWriter(os.path.join(tmp, "rally.mp4"), fps=25); n = 0
+    while not s.done and n < 400:
+        s.step(); rec.add(s.rows[-1]); n += 1
+        if n % 8 == 0:
+            lp.render(cv); vw.add(np.hstack([s.render(760, 900), np.asarray(cv.buffer_rgba())[:, :, :3]]))
+    rec.add_episode(1, s.result, s.episode_metrics); csv = rec.stop(tmp, "rally_test"); mp4 = vw.close()
+    cols = list(s.rows[-1]); res["columns"] = len(cols)
+    need = ["a_paddle_pos_x", "b_paddle_pos_x", "a_joint1_q", "b_joint1_q", "b_predicted_intercept_x", "receiver", "hits", "F_gravity_z"]
+    assert all(c in cols for c in need), [c for c in need if c not in cols]
+    lp.update(); res["video_bytes"] = os.path.getsize(mp4); res["csv_bytes"] = os.path.getsize(csv)
+    res["b_paddle_path_plotted"] = len(lp.l_top_pad2.get_xdata()) == n; res["result_text"] = s.result
+    assert res["b_paddle_path_plotted"] and res["video_bytes"] > 10000, res
+    shutil.rmtree(tmp); OUT["rally"] = res; print("rally", res)
+
+
+def test_gui_rally():
+    import time, tkinter as tk
+    from simulator.app import App
+    root = tk.Tk(); app = App(root, seed=0, rally=True); res = {}
+    def spin(sec):
+        t = time.time()
+        while time.time() - t < sec: root.update()
+    spin(2.0); res["runs"] = app.session.k > 3 and app.session.last["t_ep"] > 0.1
+    app.session.set_camera("Close-up B"); app.next_serve(); app.session.set_camera("Overview")
+    app.toggle_data(); spin(3.0); res["data_rows"] = len(app.data_rec.rows); app.toggle_data()
+    app.toggle_video(); spin(1.5); app.toggle_video()
+    app.screenshot(); app.close(); OUT["gui_rally"] = res; print("gui_rally", res)
+    assert res["runs"] and res["data_rows"] > 20
+
+
 if __name__ == "__main__":
-    tests = [test_physics, test_robot_movement, test_ball_collision, test_launcher, test_forces, test_tracking_matches_3d, test_plots_update, test_recording_and_video]
-    if "--gui" in sys.argv: tests.append(test_gui)
+    tests = [test_physics, test_robot_movement, test_ball_collision, test_launcher, test_forces, test_tracking_matches_3d, test_plots_update, test_recording_and_video, test_rally_two_robots]
+    if "--gui" in sys.argv: tests += [test_gui, test_gui_rally]
     for f in tests:
         print(f"--- {f.__name__}"); f()
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)

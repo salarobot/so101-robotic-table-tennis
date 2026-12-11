@@ -1,8 +1,12 @@
 """Project entry point.   python main.py <command> [options]
 
-  simulate        interactive dashboard: 3D lab (left) + live 2D plots (right)        [needs a display]
+  simulate        interactive dashboard, ONE robot: 3D lab (left) + live 2D plots (right)  [needs a display]
+  simulate-rally  interactive dashboard, TWO robots playing against each other              [needs a display]
+  demo-rally      regenerate the two-robot demonstration videos in media/videos             [headless OK]
+  rally-eval      evaluate two-robot rallies -> results/rally_evaluation.json
   demo-videos     regenerate the demonstration videos in media/videos                 [headless OK]
   example-data    regenerate data/examples (CSV + JSON recording of three serves)
+  example-rally-data  regenerate the two-robot example recording in data/examples
   test            verification suite  (add --gui to also drive the real Tk window)
   train           curriculum PPO training (options are passed to algorithms/train_ppo.py)
   eval            deterministic evaluation of checkpoints/final_model.zip + baselines -> results/final_evaluation.json
@@ -37,6 +41,20 @@ def cmd_eval():
         print(k, {a: round(v[a], 2) for a in keys if a in v} if "mean_reward" in v else {a: round(b, 2) for a, b in v.items()})
 
 
+def cmd_example_rally_data():
+    os.environ.setdefault("MUJOCO_GL", "egl")
+    from simulator.rally_session import RallySession
+    from simulator.recorder import DataRecorder
+    s = RallySession(seed=0); rec = DataRecorder()
+    rec.start(dict(source="SO-ARM101 two-robot rally", policy="checkpoints/rally_model.zip (same policy on both robots)", ctrl_dt=s.env.ctrl_dt,
+                   seed=0, note="rallies 1-3 (seeds 0,1,2); columns a_* / b_* belong to robot A / robot B"))
+    for _ in range(3):
+        while not s.done:
+            s.step(); rec.add(s.rows[-1])
+        rec.add_episode(s.episode + 1, s.result, s.episode_metrics); s.next_episode()
+    print("saved", rec.stop(os.path.join(ROOT, "data", "examples"), "example_rally_three_rallies"))
+
+
 def cmd_example_data():
     os.environ.setdefault("MUJOCO_GL", "egl")
     from simulator.session import SimSession
@@ -63,7 +81,18 @@ if __name__ == "__main__":
             args = ["-m", "simulator.export_video", "--name", name, "--episodes", str(eps), "--seed", str(seed), "--view", view]
             args += (["--follow"] if follow else []) + (["--gif", gif, "--gif-seconds", str(secs)] if gif else [])
             run(*args)
+    elif c == "simulate-rally": run("-m", "simulator.app", "--rally", *rest)
+    elif c == "demo-rally":
+        # representative: consecutive seeds, nothing selected.  selected: the longest rallies found by scanning seeds 0-299.
+        best = ["143", "118", "61", "264", "260", "242"]
+        for name, extra, view, gif, secs in (("demo_rally_overview", ["--episodes", "6", "--seed", "0"], "Overview", "demo_rally_overview.gif", 10),
+                                             ("demo_rally_selected_side", ["--episodes", "4", "--seeds", *best[:4]], "Side", "demo_rally_selected_side.gif", 10),
+                                             ("demo_rally_selected_closeup", ["--episodes", "3", "--seeds", *best[:3]], "Close-up A", "demo_rally_selected_closeup.gif", 8)):
+            run("-m", "simulator.export_video", "--rally", "--name", name, *extra, "--view", view, "--gif", gif, "--gif-seconds", str(secs))
+    elif c == "rally-eval":
+        run(os.path.join("evaluation", "rally_eval.py"), "--rallies", "400", "--seed", "900000", "--out", os.path.join("results", "rally_evaluation.json"), *rest)
     elif c == "example-data": cmd_example_data()
+    elif c == "example-rally-data": cmd_example_rally_data()
     elif c == "test": run(os.path.join("evaluation", "sanity_tests.py"), *rest)
     elif c == "train": run(os.path.join("algorithms", "train_ppo.py"), *rest)
     elif c == "eval": cmd_eval()

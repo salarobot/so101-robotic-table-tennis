@@ -70,6 +70,13 @@ class TableTennisEnv(gym.Env):
         self.stage = int(stage)
         sc = self.cfg["stages"][self.stage]
         self.scfg = sc
+        # stage-specific overrides of the return target (stage 6 = rally play uses the rally aim point)
+        self.aim = np.array(sc.get("aim_point", self.ecfg["aim_point"]), float)
+        self.T_ret = float(sc.get("return_flight_time", self.ecfg["return_flight_time"]))
+        self.playable_radius = float(sc.get("playable_radius", 9.9)); self.net_margin = float(sc.get("net_margin", 0.0))
+        self.samples = None; self.sample_mix = float(sc.get("sample_mix", 0.0))
+        if sc.get("launch_samples") and os.path.exists(os.path.join(ROOT, sc["launch_samples"])):
+            z = np.load(os.path.join(ROOT, sc["launch_samples"])); self.samples = (z["pos"], z["vel"])
         self.static_target = sc["mode"] == "static_target"
         self.max_steps = sc["max_steps"]
         self.reward_fn = RewardFunction(sc["weights"])
@@ -90,7 +97,7 @@ class TableTennisEnv(gym.Env):
 
     def _desired_return(self, p, v_in):
         """Desired outgoing velocity (to land at aim point) and the paddle normal producing it."""
-        T = self.ecfg["return_flight_time"]; zb = bp.TABLE_TOP + bp.BALL_RADIUS
+        T = self.T_ret; zb = bp.TABLE_TOP + bp.BALL_RADIUS
         vxy = (self.aim - p[:2]) / T
         vz = (zb - p[2] + 0.5 * bp.GRAVITY * T * T) / T
         v_out = np.array([vxy[0], vxy[1], vz])
@@ -99,7 +106,11 @@ class TableTennisEnv(gym.Env):
 
     def _launch(self):
         self._ball_geom_collide(True)
-        pos, vel = bp.Launcher(self.launch_cfg, self.rng).sample()
+        if self.samples is not None and self.rng.random() < self.sample_mix:
+            i = int(self.rng.integers(len(self.samples[0])))        # a return ball that the other robot really played
+            pos = self.samples[0][i] + self.rng.normal(0, 0.01, 3); vel = self.samples[1][i] + self.rng.normal(0, 0.05, 3)
+        else:
+            pos, vel = bp.Launcher(self.launch_cfg, self.rng).sample()
         self._set_ball(pos, vel)
         self.served += 1
         self.b = dict(contact=False, intercepted=False, bounced=False, crossed=False, landed=False,
@@ -318,7 +329,7 @@ class TableTennisEnv(gym.Env):
             if b["q_wait"] == 0:                      # quality = how close the predicted landing is to the aim point
                 land, clr = bp.predict_landing(bpos, bvel)
                 err = float(np.linalg.norm(land - self.aim)); ok = bvel[0] < 0
-                clear = 1.0 if (not np.isnan(clr) and clr > 0.0) else 0.4
+                clear = 1.0 if (not np.isnan(clr) and clr > self.net_margin) else 0.4
                 e["quality_new"] = True; e["quality"] = float(ok) * clear * float(np.exp(-err ** 2 / (2 * 0.8 ** 2)))
                 self.ep["quality"] = e["quality"]
         e["orient_active"] = bool(self.pre_contact and dpb < 0.25 and bvel[0] > 0)
@@ -331,6 +342,8 @@ class TableTennisEnv(gym.Env):
             if ev["bounce_opp"] is not None and b["crossed"] and not b["landed"]:
                 b["landed"] = True; e["landed_new"] = True; self.ep["valid"] = 1
                 e["land_err"] = float(np.linalg.norm(ev["bounce_opp"][:2] - self.aim))
+                if e["land_err"] > self.playable_radius:         # lands too far from the aim: the opponent could not reach it
+                    e["unplayable"] = True; self.ep["valid"] = 0
         # resolution
         fail_pre = (not b["contact"]) and (bpos[0] > self.ecfg["robot_x"] + 0.05 or bpos[2] < bp.TABLE_TOP - 0.05
                                             or ev["floor_hit"] or (b["bounced"] and bvel[0] < 0.05 and bpos[2] < bp.TABLE_TOP + 0.04))

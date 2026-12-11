@@ -11,7 +11,7 @@ from tkinter import ttk
 from PIL import Image, ImageTk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from environments.table_tennis_env import ROOT
-from simulator.session import SimSession, CAM_PRESETS
+from simulator.session import SimSession
 from simulator.plots import LivePlots, make_figure
 from simulator.recorder import DataRecorder, VideoWriter, OUT
 
@@ -19,11 +19,15 @@ SPEEDS = {"0.1x": 0.1, "0.25x": 0.25, "0.5x": 0.5, "1x": 1.0, "2x": 2.0}
 
 
 class App:
-    def __init__(self, root, stage=5, seed=0, policy="trained"):
+    def __init__(self, root, stage=5, seed=0, policy="trained", rally=False):
         self.root = root; root.title("SO-ARM101 Table-Tennis Robotics Lab - PPO policy")
         sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
         self.W = int(min(800, (sw - 30) // 2)); self.Hfig = int(min(940, sh - 100)); self.H3 = self.Hfig - 118
-        self.session = SimSession(seed=seed, stage=stage, policy=policy)
+        if rally:
+            from simulator.rally_session import RallySession
+            self.session = RallySession(seed=seed, policy=policy); root.title("SO-ARM101 two-robot table-tennis rally - PPO policy on both sides")
+        else:
+            self.session = SimSession(seed=seed, stage=stage, policy=policy)
         self.data_rec = DataRecorder(); self.video = None; self.video_frames = 0
         self.playing = True; self.auto = tk.BooleanVar(value=True); self.speed = 0.5
         self.budget = 0.0; self.last_wall = time.perf_counter(); self.last_plot = 0.0; self.end_wait = 0
@@ -43,14 +47,14 @@ class App:
         mk("Step", self.step_once, 5).pack(side="left", padx=2)
         mk("Reset", self.reset, 6).pack(side="left", padx=2)
         mk("Restart", self.restart, 7).pack(side="left", padx=2)
-        mk("Next serve", self.next_serve, 9).pack(side="left", padx=2)
+        mk("Next serve", self.next_serve, 10).pack(side="left", padx=2)
         tk.Label(bar, text="speed", fg="white", bg="#202225").pack(side="left", padx=(10, 2))
         self.speed_cb = ttk.Combobox(bar, values=list(SPEEDS), width=5, state="readonly"); self.speed_cb.set("0.5x"); self.speed_cb.pack(side="left")
         self.speed_cb.bind("<<ComboboxSelected>>", lambda e: setattr(self, "speed", SPEEDS[self.speed_cb.get()]))
         tk.Checkbutton(bar, text="auto-serve", variable=self.auto, fg="white", bg="#202225", selectcolor="#202225", activebackground="#202225").pack(side="left", padx=6)
         bar2 = tk.Frame(left, bg="#202225"); bar2.pack(fill="x", padx=6, pady=2)
         tk.Label(bar2, text="view", fg="white", bg="#202225").pack(side="left")
-        self.cam_cb = ttk.Combobox(bar2, values=list(CAM_PRESETS), width=12, state="readonly"); self.cam_cb.set("Overview"); self.cam_cb.pack(side="left", padx=3)
+        self.cam_cb = ttk.Combobox(bar2, values=list(self.session.presets), width=14, state="readonly"); self.cam_cb.set("Overview"); self.cam_cb.pack(side="left", padx=3)
         self.cam_cb.bind("<<ComboboxSelected>>", lambda e: self.session.set_camera(self.cam_cb.get()))
         self.follow = tk.BooleanVar(value=False)
         tk.Checkbutton(bar2, text="follow ball", variable=self.follow, command=lambda: setattr(self.session, "follow", self.follow.get()), fg="white", bg="#202225", selectcolor="#202225", activebackground="#202225").pack(side="left", padx=4)
@@ -196,8 +200,9 @@ class App:
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--stage", type=int, default=5); ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--policy", default="trained", choices=["trained", "passive"])
+    ap.add_argument("--rally", action="store_true", help="two robots play against each other")
     a = ap.parse_args()
-    root = tk.Tk(); App(root, a.stage, a.seed, a.policy); root.mainloop()
+    root = tk.Tk(); App(root, a.stage, a.seed, a.policy, a.rally); root.mainloop()
 
 
 if __name__ == "__main__":

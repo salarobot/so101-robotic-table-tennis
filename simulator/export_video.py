@@ -14,9 +14,14 @@ from simulator.recorder import VideoWriter, mp4_to_gif
 
 
 def export(name, episodes=6, seed=0, view="Overview", follow=False, size=(760, 900), out_dir=None, fps=25,
-           hold_frames=25, gif=None, gif_seconds=10, gif_width=900, stage=5, seed_list=None):
+           hold_frames=25, gif=None, gif_seconds=10, gif_width=900, stage=5, seed_list=None, rally=False):
     out_dir = out_dir or os.path.join(ROOT, "media", "videos"); os.makedirs(out_dir, exist_ok=True)
-    s = SimSession(seed=seed, stage=stage); s.set_camera(view); s.follow = follow
+    if rally:
+        from simulator.rally_session import RallySession
+        s = RallySession(seed=seed)
+    else:
+        s = SimSession(seed=seed, stage=stage)
+    s.set_camera(view); s.follow = follow
     fig = make_figure(*size); canvas = FigureCanvasAgg(fig); lp = LivePlots(fig, s)
     path = os.path.join(out_dir, name + ".mp4"); vw = VideoWriter(path, fps=fps)
     n_ep = 0; seeds = list(seed_list) if seed_list else None
@@ -47,6 +52,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", default="demo_dashboard"); ap.add_argument("--episodes", type=int, default=6)
     ap.add_argument("--seed", type=int, default=0); ap.add_argument("--view", default="Overview")
-    ap.add_argument("--follow", action="store_true"); ap.add_argument("--gif", default=None); ap.add_argument("--gif-seconds", type=float, default=10)
+    ap.add_argument("--follow", action="store_true"); ap.add_argument("--rally", action="store_true"); ap.add_argument("--seeds", type=int, nargs="+", default=None, help="explicit list of episode seeds (default: consecutive from --seed)")
+    ap.add_argument("--gif", default=None); ap.add_argument("--gif-seconds", type=float, default=10)
     a = ap.parse_args()
-    export(a.name, a.episodes, a.seed, a.view, a.follow, gif=a.gif, gif_seconds=a.gif_seconds)
+    export(a.name, a.episodes, a.seed, a.view, a.follow, gif=a.gif, gif_seconds=a.gif_seconds, rally=a.rally, seed_list=a.seeds)
+

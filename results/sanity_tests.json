@@ -84,9 +84,32 @@
   "csv_columns": 84,
   "json_columns": 84,
   "json_episodes": 1,
-  "record_overhead_note": "1.19 ms/step incl. sim",
+  "record_overhead_note": "1.14 ms/step incl. sim",
   "mp4_bytes": 201765,
   "ffprobe": "1520,900,30"
+ },
+ "rally": {
+  "paddle_mirror_err_m": 0.004785962216712569,
+  "normal_mirror_err": 0.030643236047667458,
+  "obs_mirror_max_diff": 0.0,
+  "rule_serve_return": true,
+  "rule_rally_continues": true,
+  "rule_volley_is_fault": true,
+  "rule_net_fault": true,
+  "rule_own_half_fault": true,
+  "rule_miss_loses_point": true,
+  "rule_double_bounce": true,
+  "force_residual_max_N": 2.313053352576891e-16,
+  "rally_steps": 471,
+  "both_paddles_hit_ball": [
+   0,
+   1
+  ],
+  "columns": 112,
+  "video_bytes": 235307,
+  "csv_bytes": 200960,
+  "b_paddle_path_plotted": true,
+  "result_text": "2 returns - point for robot A"
  },
  "gui": {
   "runs": true,
@@ -101,5 +124,9 @@
   "data_file": true,
   "video_file": true,
   "screenshot": true
+ },
+ "gui_rally": {
+  "runs": true,
+  "data_rows": 45
  }
 }
