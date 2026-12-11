@@ -1,0 +1,13 @@
+# environments / caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.idea/
+.vscode/
+.DS_Store
+# generated at run time (GUI recordings, screenshots, exported scene) - curated demos live in media/ and data/examples/
+outputs/
+*.log
+checkpoints/_tmp*

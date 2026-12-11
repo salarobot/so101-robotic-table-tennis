@@ -1,0 +1,105 @@
+{
+ "physics": {
+  "e_drop_0.05": 0.8985445261571982,
+  "e_drop_0.15": 0.8946784619326831,
+  "e_drop_0.3": 0.90700054243855,
+  "freefall_vz_at_0.2s": -1.9620000000000086,
+  "expected": -1.9620000000000002,
+  "net_blocks_ball": true,
+  "ball_mass": 0.0027
+ },
+ "robot_movement": {
+  "shoulder_pan": true,
+  "shoulder_lift": true,
+  "elbow_flex": true,
+  "wrist_flex": true,
+  "home_paddle_rel_base": [
+   -0.334,
+   0.009,
+   0.202
+  ],
+  "home_normal": [
+   -1.0,
+   0.03,
+   0.08
+  ]
+ },
+ "ball_collision": {
+  "contact_detected": true,
+  "rebound_along_normal": 1.754323425404765
+ },
+ "launcher": {
+  "stage2": {
+   "icp_height": [
+    0.307,
+    0.307
+   ],
+   "net_clear": "40/40"
+  },
+  "stage3": {
+   "icp_height": [
+    0.307,
+    0.307
+   ],
+   "net_clear": "40/40"
+  },
+  "stage4": {
+   "icp_height": [
+    0.26,
+    0.26
+   ],
+   "net_clear": "40/40"
+  },
+  "stage5": {
+   "icp_height": [
+    0.228,
+    0.313
+   ],
+   "net_clear": "40/40"
+  }
+ },
+ "forces": {
+  "resting_normal_over_mg": 0.9575383810471978,
+  "max_residual_N": 2.396874557982953e-16,
+  "max_net_force_N": 0.6613554384325893,
+  "max_energy_gain_in_free_flight_J": 0.0
+ },
+ "tracking": {
+  "max_telemetry_vs_mujoco_m": 0.0,
+  "plot_top_view_matches": true,
+  "plot_side_view_matches": true,
+  "image_samples": 6,
+  "max_projection_pixel_error": 0.9080966684815541
+ },
+ "plots": {
+  "n_series": 25,
+  "all_series_grow": true,
+  "top_path_points": 35,
+  "side_path_points": 35,
+  "text_updated": true,
+  "series_with_variation": 22
+ },
+ "recording": {
+  "csv_rows": 52,
+  "csv_columns": 84,
+  "json_columns": 84,
+  "json_episodes": 1,
+  "record_overhead_note": "1.19 ms/step incl. sim",
+  "mp4_bytes": 201765,
+  "ffprobe": "1520,900,30"
+ },
+ "gui": {
+  "runs": true,
+  "pause": true,
+  "step": true,
+  "reset": true,
+  "next": true,
+  "restart": true,
+  "mouse_rotate": true,
+  "mouse_zoom": true,
+  "data_rows": 57,
+  "data_file": true,
+  "video_file": true,
+  "screenshot": true
+ }
+}

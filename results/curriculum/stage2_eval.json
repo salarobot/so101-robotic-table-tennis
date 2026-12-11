@@ -1,0 +1,37 @@
+{
+ "stage": 2,
+ "baseline": {
+  "stage": 2,
+  "episodes": 50,
+  "max_balls": 1,
+  "mean_reward": 14.689327272358337,
+  "std_reward": 0.31652449071444094,
+  "reach_rate": 0.0,
+  "intercept_rate": 1.0,
+  "contact_rate": 1.0,
+  "return_rate": 0.0,
+  "valid_return_rate": 0.0,
+  "mean_rally_length": 0.0,
+  "mean_episode_steps": 50.98,
+  "mean_episode_sim_seconds": 1.0196,
+  "sim_steps_per_second": 1254.0980157830852
+ },
+ "final": {
+  "stage": 2,
+  "episodes": 50,
+  "max_balls": 1,
+  "mean_reward": 15.427744725967319,
+  "std_reward": 0.33000440018489874,
+  "reach_rate": 0.0,
+  "intercept_rate": 1.0,
+  "contact_rate": 1.0,
+  "return_rate": 0.0,
+  "valid_return_rate": 0.0,
+  "mean_rally_length": 0.0,
+  "mean_episode_steps": 49.62,
+  "mean_episode_sim_seconds": 0.9924,
+  "sim_steps_per_second": 1262.4305066042418
+ },
+ "promoted": true,
+ "timesteps_total": 40000
+}

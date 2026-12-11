@@ -1,0 +1,100 @@
+# ---------------- PPO (Stable-Baselines3, CPU, small MLP) ----------------
+ppo:
+  policy: MlpPolicy
+  net_arch: [64, 64]
+  learning_rate: 0.0003
+  n_steps: 512
+  batch_size: 64
+  n_epochs: 5
+  gamma: 0.99
+  gae_lambda: 0.95
+  clip_range: 0.2
+  ent_coef: 0.01
+  vf_coef: 0.5
+  max_grad_norm: 0.5
+  device: cpu
+  seed: 0
+
+# ---------------- environment ----------------
+env:
+  robot_x: 0.95            # robot base on the table, near the +x end line, facing -x (net)
+  control_hz: 50           # policy rate; physics timestep 1 ms -> 20 substeps / step
+  max_joint_speed: 6.0     # rad/s cap on commanded target velocity (STS3215 no-load ~4.7 rad/s @7.4V, ~7.9 @12V)
+  hit_plane_dx: 0.30       # interception plane = robot_x - hit_plane_dx
+  aim_point: [-0.45, 0.0]  # desired landing point on opponent half (x, y)
+  return_flight_time: 0.42 # design flight time used to compute the desired return velocity
+  intercept_radius: 0.06   # ball-centre / paddle-centre distance counted as interception
+  air_drag: true
+  home_q: [0.0, -0.55, 0.85, -0.30]   # shoulder_pan, shoulder_lift, elbow_flex, wrist_flex
+  home_noise: 0.04
+
+# ---------------- curriculum ----------------
+# promote_metric: metric (from deterministic eval) that must reach `promote_at` or improve by
+# `min_gain` over the stage start before the next stage begins.
+stages:
+  1:
+    name: paddle_positioning
+    mode: static_target
+    max_steps: 100
+    timesteps: 30000
+    promote_metric: reach_rate
+    promote_at: 0.8
+    weights: {approach: 40.0, proximity: 0.05, reach: 5.0, action: 0.002, limit: 0.02}
+  2:
+    name: ball_interception
+    mode: ball
+    max_steps: 100
+    timesteps: 30000
+    promote_metric: intercept_rate
+    promote_at: 0.8
+    launch: {launch_x: [-0.4, -0.4], launch_y: [0.10, 0.10], launch_z: [0.12, 0.12],
+             bounce_x: [0.3, 0.3], bounce_y: [0.16, 0.16], flight_time: [0.5, 0.5]}
+    weights: {approach: 40.0, proximity: 0.05, intercept: 5.0, contact: 1.0, action: 0.002, limit: 0.02}
+  3:
+    name: paddle_contact
+    mode: ball
+    max_steps: 100
+    timesteps: 30000
+    promote_metric: contact_rate
+    promote_at: 0.8
+    launch:
+      launch_x: [-0.4, -0.4]
+      launch_y: [0.06, 0.12]
+      launch_z: [0.12, 0.12]
+      bounce_x: [0.30, 0.30]
+      bounce_y: [0.10, 0.20]
+      flight_time: [0.50, 0.50]
+    weights: {approach: 40.0, proximity: 0.05, intercept: 2.0, contact: 8.0, action: 0.002, limit: 0.02,
+              miss: 3.0}
+  4:
+    name: ball_return
+    mode: ball
+    max_steps: 100
+    timesteps: 40000
+    promote_metric: return_rate
+    promote_at: 0.5
+    launch:
+      launch_x: [-0.4, -0.4]
+      launch_y: [-0.05, 0.05]
+      launch_z: [0.20, 0.20]
+      bounce_x: [0.30, 0.30]
+      bounce_y: [-0.05, 0.05]
+      flight_time: [0.40, 0.40]
+    weights: {approach: 40.0, proximity: 0.05, intercept: 1.0, contact: 5.0, swing: 6.0, quality: 8.0, orient: 0.05,
+              return: 12.0, landing: 6.0, accuracy: 8.0, miss: 4.0, invalid: 2.0, action: 0.002, limit: 0.02}
+  5:
+    name: random_trajectories
+    mode: ball
+    max_steps: 100
+    timesteps: 40000
+    promote_metric: return_rate
+    promote_at: 0.3
+    launch:
+      launch_x: [-0.5, -0.35]
+      launch_y: [-0.12, 0.12]
+      launch_z: [0.16, 0.26]
+      bounce_x: [0.22, 0.32]
+      bounce_y: [-0.12, 0.12]
+      flight_time: [0.38, 0.46]
+    weights: {approach: 40.0, proximity: 0.05, intercept: 1.0, contact: 5.0, swing: 6.0, quality: 8.0, orient: 0.05,
+              return: 12.0, landing: 6.0, accuracy: 8.0, miss: 4.0, invalid: 2.0, action: 0.002, limit: 0.02}
