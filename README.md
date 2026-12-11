@@ -9,6 +9,39 @@ ball tracking, data recording, and video export.
 
 *(10 s excerpt, 0.5x slow motion. Full videos: [`demo_dashboard.mp4`](media/videos/demo_dashboard.mp4).)*
 
+## Two-robot rally (demo)
+
+A second SO-ARM101 was added at the other end of the table so that two robots play against each other. **One and the same trained policy plays both sides**
+(robot B is robot A rotated by 180 degrees, so it sees the same observations the policy was trained on). The policy was fine-tuned in 4 rounds on return balls recorded from real rallies.
+A rally ends at the first fault (volley, net, own half, off the table, double bounce, miss); *returns* = legal paddle hits, the returned serve counts as the first.
+
+> **Note:** the two-robot code is a local development version and is **not part of this repository** - only these demo videos and results are published here.
+
+<p align="center"><img src="media/videos/demo_rally_overview.gif" width="900" alt="Two robots rallying, dashboard with live plots"></p>
+
+*Representative rallies (consecutive seeds 0-5, nothing selected, 0.5x slow motion).*
+
+Measured on 400 fresh rallies, deterministic policy on both robots:
+
+| | single-robot policy used on both sides | rally-fine-tuned policy |
+|---|---|---|
+| mean returns per rally | 1.20 | **1.50** |
+| rallies with >= 2 returns | 19 % | **40 %** |
+| rallies with >= 3 returns | 0.7 % | **9 %** |
+| longest rally | 4 | 4 |
+
+**Honest summary:** the robots do play together, but not reliably over long rallies - a typical rally is 1-2 returns, about one in eleven reaches 3 and the longest seen is 4.
+Rallies end by net (25 %), ball on own half (23 %), double bounce (22 %), off the table (16 %) or miss (15 %): the limit is the accuracy of the small policy's returns.
+The checkpoint was chosen among four fine-tuning rounds on the same 400 rallies it is reported on, so the number is slightly optimistic.
+
+| Video | What it shows |
+|---|---|
+| [`demo_rally_overview.mp4`](media/videos/demo_rally_overview.mp4) | six consecutive rallies, overview camera, live plots - **unselected** |
+| [`demo_rally_selected_side.mp4`](media/videos/demo_rally_selected_side.mp4) | side view of the longest rallies (3-4 returns) found by scanning seeds 0-299 - **selected** |
+| [`demo_rally_selected_closeup.mp4`](media/videos/demo_rally_selected_closeup.mp4) | close-up of robot A with force vectors and contact effects - **selected** |
+
+<p align="center"><img src="media/videos/demo_rally_selected_side.gif" width="760" alt="Selected long rallies, side view"></p>
+
 ## Demonstration videos
 
 | Video | What it shows |
